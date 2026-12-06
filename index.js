@@ -18,5 +18,13 @@ app.post('/items', (req, res) => {
 
 app.get('/items', (req, res) => res.json(items));
 
-const port = process.env.PORT || 10000;
-app.listen(port, () => console.log(`Listening on port ${port}`));
+const host = process.env.HOST || '127.0.0.1';
+const port = Number(process.env.PORT || 10000);
+
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('Invalid PORT: expected an integer between 1 and 65535');
+}
+
+app.listen(port, host, () => {
+    console.log(`Listening on http://${host}:${port}`);
+});
