@@ -10,7 +10,7 @@
 		},
 		{
 			"key": "createdItemId",
-			"value": "http://localhost:10000",
+			"value": "",
 			"type": "default",
 			"enabled": true
 		}

@@ -1,0 +1,114 @@
+name: API Continuous Integration
+
+on:
+  push:
+    branches:
+      - master
+
+  pull_request:
+    branches:
+      - master
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration-tests:
+    name: Express API Integration Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    env:
+      HOST: 127.0.0.1
+      PORT: "10000"
+      NODE_ENV: production
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Display runtime versions
+        run: |
+          node --version
+          npm --version
+
+      - name: Install application dependencies
+        run: npm ci
+
+      - name: Install Newman
+        run: npm install --global newman@6.2.3
+
+      - name: Verify Newman version
+        run: newman --version
+
+      - name: Validate application syntax
+        run: node --check index.js
+
+      - name: Start API and execute integration tests
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          API_LOG="${RUNNER_TEMP}/api-demo.log"
+
+          node index.js > "$API_LOG" 2>&1 &
+          API_PID=$!
+
+          cleanup() {
+            echo "=== API application log ==="
+            cat "$API_LOG" || true
+
+            echo "=== Stop temporary API ==="
+            kill "$API_PID" 2>/dev/null || true
+            wait "$API_PID" 2>/dev/null || true
+          }
+
+          trap cleanup EXIT
+
+          echo "Temporary API PID: $API_PID"
+
+          echo "=== Wait for API readiness ==="
+
+          READY=false
+
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$API_PID" 2>/dev/null; then
+              echo "API process terminated unexpectedly."
+              exit 1
+            fi
+
+            if curl --fail --silent \
+                --max-time 2 \
+                "http://${HOST}:${PORT}/health" \
+                > /dev/null; then
+              READY=true
+              break
+            fi
+
+            echo "Readiness attempt $attempt failed."
+            sleep 1
+          done
+
+          if [ "$READY" != "true" ]; then
+            echo "API failed to become ready."
+            exit 1
+          fi
+
+          echo "API is ready."
+
+          echo "=== Execute Newman integration tests ==="
+
+          newman run tests/postman_collection.json \
+            -e tests/postman_env.json \
+            --env-var "baseUrl=http://${HOST}:${PORT}" \
+            --reporters cli
